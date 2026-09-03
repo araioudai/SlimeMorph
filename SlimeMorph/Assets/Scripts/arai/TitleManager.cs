@@ -207,6 +207,7 @@ public class TitleManager : MonoBehaviour
         }
 
         loginPanel.SetActive(true);
+        resourcePanel.SetActive(true);
         createAccountPanel.SetActive(false);
         growPanel.SetActive(false);
         skinPanel.SetActive(false);
@@ -427,6 +428,7 @@ public class TitleManager : MonoBehaviour
                 loginPanel.SetActive(false);
                 createAccountPanel.SetActive(false);
                 standPanel.SetActive(true);
+                resourcePanel.SetActive(true);
 
                 //フェードイン（画面を開く）
                 StartCoroutine(fader.PlayFadeIn(data.MaskSpeed(MaskData.MaskType.IN)));
@@ -470,6 +472,16 @@ public class TitleManager : MonoBehaviour
             PlayerPrefs.DeleteKey("SavedSelectedSkinIndex"); //スキン情報削除
             PlayerPrefs.DeleteKey("UserCoin");               //コイン情報削除
             PlayerPrefs.DeleteKey("Tutorial_Cleared");       //チュートリアルのクリアフラグを削除する
+            PlayerPrefs.DeleteKey("ClearStage");
+            PlayerPrefs.DeleteKey("GrowLevel_sidespeed_lv");
+            PlayerPrefs.DeleteKey("GrowLevel_defence_lv");
+            PlayerPrefs.DeleteKey("GrowLevel_shrink_lv");
+            PlayerPrefs.DeleteKey("ClearStage");
+            PlayerPrefs.DeleteKey("Stamina");
+            PlayerPrefs.DeleteKey("StaminaRecovery");
+            PlayerPrefs.DeleteKey("LastSaveTime");
+
+            StaminaManager.Instance.StaminaLogOut();
 
             PlayerPrefs.Save();                              //セーブする
             Debug.Log("ログアウトしました（PlayerPrefsを削除）");
@@ -647,6 +659,8 @@ public class TitleManager : MonoBehaviour
             {
                 //スタミナを消費
                 StaminaManager.Instance.StaminaConsume();
+
+                LocalCommon.SaveLocalTimeStamp();
 
                 //ゲームシーン読み込み
                 StartCoroutine(GameLoad());
