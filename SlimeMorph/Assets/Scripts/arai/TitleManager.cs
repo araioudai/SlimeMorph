@@ -3,11 +3,16 @@ using System.Collections;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using static UnityEngine.Mesh;
-using static UnityEngine.Rendering.DebugUI;
+using UnityEngine.UI;
 
 public class TitleManager : MonoBehaviour
 {
+    #region シングルトン
+    //シングルトン他のスクリプトからいつでもアクセスできるようにする
+    public static TitleManager Instance { get; private set; }
+
+    #endregion
+
     #region 列挙対
     //ログインか登録か
     private enum Input
@@ -61,6 +66,10 @@ public class TitleManager : MonoBehaviour
     [SerializeField] private GameObject skinPanel;
     [SerializeField] private SkinListController skinController;
 
+    [Header("ガチャ画面関連")]
+    [SerializeField] private GameObject gachaTopPanel;
+    [SerializeField] private GameObject gachaDirectionPanel;
+
     [Header("設定画面関連")]
     [SerializeField] private GameObject settingPanel;
 
@@ -77,16 +86,29 @@ public class TitleManager : MonoBehaviour
     [Header("フェード用スクリプト")]
     [SerializeField] private UIShaderFader fader;
 
+    [Header("ボタン参照")]
+    [SerializeField] private Button loginButton;    //ログイン
+    [SerializeField] private Button registerButton; //登録
+    [SerializeField] private Button growButton;     //育成
+    [SerializeField] private Button skinButton;     //スキン
+    [SerializeField] private Button playButton;     //プレイ
+    [SerializeField] private Button[] gachaButtons; //ガチャ
+
     //ログインと登録、それぞれの現在のステータス状態を記憶する配列
     private StatusState[] currentStates = new StatusState[(int)Input.MAX];
-    private Coroutine nullMessageCoroutine; //コルーチンの二重動作防止用
 
     #endregion
 
     #region Unityイベント関数
     void Awake()
     {
-
+        //シングルトン管理
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject); //既にInstanceがあれば自分を破棄
+            return;
+        }
+        Instance = this;
     }
 
     // Start is called once before the first execution of Update after the MonoBehaviour is created
@@ -95,17 +117,14 @@ public class TitleManager : MonoBehaviour
         //初期化
         Init();
 
+        //ボタンイベント登録
+        RegisterButtonEvents();
+
         //ログイン画面分け
         DrawLogin();
 
         //フェード処理
         ShaderFade();
-    }
-
-    // Update is called once per frame
-    void Update()
-    {
-
     }
 
     //パネルがアクティブになった時に言語変更イベントを登録
@@ -118,6 +137,22 @@ public class TitleManager : MonoBehaviour
     void OnDisable()
     {
         LanguageManager.OnLanguageChanged -= OnLanguageChanged;
+
+        //シーン破棄時にリスナーを解除
+        if (loginButton != null) { loginButton.onClick.RemoveListener(OnLoginClick); }
+        if (registerButton != null) { registerButton.onClick.RemoveListener(OnRegisterClick); }
+        if (growButton != null) { growButton.onClick.RemoveListener(PushGrow); }
+        if (skinButton != null) { skinButton.onClick.RemoveListener(PushSkin); }
+        if (playButton != null) { playButton.onClick.RemoveListener(PushPlay); }
+        if(gachaButtons != null) {
+            foreach (var btn in gachaButtons)
+            {
+                if (btn != null)
+                {
+                    btn.onClick.RemoveListener(PushGachaTop);
+                }
+            }
+        }
     }
 
     #endregion
@@ -206,15 +241,41 @@ public class TitleManager : MonoBehaviour
             statusText[i].text = "";
         }
 
+        //パネル関連の初期化
         loginPanel.SetActive(true);
         resourcePanel.SetActive(true);
         createAccountPanel.SetActive(false);
         growPanel.SetActive(false);
         skinPanel.SetActive(false);
         standPanel.SetActive(false);
+        gachaTopPanel.SetActive(false);
+        gachaDirectionPanel.SetActive(false);
         settingPanel.SetActive(false);
         staminaPanel.SetActive(false);
         staminaEnoughPanel.SetActive(false);
+    }
+
+    /// <summary>
+    /// ボタンイベントの一括登録
+    /// </summary>
+    private void RegisterButtonEvents()
+    {
+        //イベント登録
+        if (loginButton != null) { loginButton.onClick.AddListener(OnLoginClick); }
+        if (registerButton != null) { registerButton.onClick.AddListener(OnRegisterClick); }
+        if (growButton != null) { growButton.onClick.AddListener(PushGrow); }
+        if (skinButton != null) { skinButton.onClick.AddListener(PushSkin); }
+        if (playButton != null) { playButton.onClick.AddListener(PushPlay); }
+        if (gachaButtons != null)
+        {
+            foreach (var btn in gachaButtons)
+            {
+                if (btn != null)
+                {
+                    btn.onClick.AddListener(PushGachaTop);
+                }
+            }
+        }
     }
     #endregion
 
@@ -224,7 +285,7 @@ public class TitleManager : MonoBehaviour
     void DrawLogin()
     {
         //ログイン済みかどうかで表示を分ける
-        if (OnLineManager.Instance.IsLoggedIn)
+        if (PlayerBackend.Current.IsLoggedIn)
         {
             //すでにログインIDがあれば、タイトルを表示
             loginPanel.SetActive(false);
@@ -271,9 +332,9 @@ public class TitleManager : MonoBehaviour
     /// <summary>
     /// ログインボタンが押された時
     /// </summary>
-    public void OnLoginClick()
+    void OnLoginClick()
     {
-        SoundManager.Instance.PlaySE(common.SE.Decision);
+        if (SoundManager.Instance != null) { SoundManager.Instance.PlaySE(common.SE.Decision); }
 
         //名前とパスワード
         string userName = nameInput[(int)Input.LOGIN].text;
@@ -296,7 +357,7 @@ public class TitleManager : MonoBehaviour
             StartLoadingAnim(statusText[(int)Input.LOGIN], "通信中");
         }
 
-        OnLineManager.Instance.Login(userName, password, (success, message) =>
+        PlayerBackend.Current.Login(userName, password, (success, message) =>
         {
             if (success)
             {
@@ -314,9 +375,9 @@ public class TitleManager : MonoBehaviour
     /// <summary>
     /// 新規登録ボタンが押された時
     /// </summary>
-    public void OnRegisterClick()
+    void OnRegisterClick()
     {
-        SoundManager.Instance.PlaySE(common.SE.Decision);
+        if (SoundManager.Instance != null) { SoundManager.Instance.PlaySE(common.SE.Decision); }
 
         //名前とパスワード
         string userName = nameInput[(int)Input.REGISTER].text;
@@ -340,7 +401,7 @@ public class TitleManager : MonoBehaviour
             StartLoadingAnim(statusText[(int)Input.REGISTER], "登録中");
         }
 
-        OnLineManager.Instance.Register(userName, password, (success, message) =>
+        PlayerBackend.Current.Register(userName, password, (success, message) =>
         {
             if (success)
             {
@@ -441,7 +502,7 @@ public class TitleManager : MonoBehaviour
     /// </summary>
     public void PushCreateAccount()
     {
-        SoundManager.Instance.PlaySE(common.SE.Decision);
+        if (SoundManager.Instance != null) { SoundManager.Instance.PlaySE(common.SE.Decision); }
 
         ApplyStatusText((int)Input.LOGIN, StatusState.None);
         loginPanel.SetActive(false);
@@ -453,7 +514,7 @@ public class TitleManager : MonoBehaviour
     /// </summary>
     public void PushBackLogin()
     {
-        SoundManager.Instance.PlaySE(common.SE.Decision);
+        if (SoundManager.Instance != null) { SoundManager.Instance.PlaySE(common.SE.Decision); }
 
         ApplyStatusText((int)Input.LOGIN, StatusState.None);
         loginPanel.SetActive(true);
@@ -465,26 +526,27 @@ public class TitleManager : MonoBehaviour
     /// </summary>
     public void PushLogout()
     {
+        if (SoundManager.Instance != null) { SoundManager.Instance.PlaySE(common.SE.Decision); }
+
         StartCoroutine(fader.PlayFadeOut(data.MaskSpeed(MaskData.MaskType.OUT), () =>
         {
-            OnLineManager.Instance.ResetId();                //IDの削除
+            PlayerBackend.Current.ResetId();                 //IDの削除
             PlayerPrefs.DeleteKey("OnlineUserID");           //ユーザ情報を削除する
             PlayerPrefs.DeleteKey("SavedSelectedSkinIndex"); //スキン情報削除
             PlayerPrefs.DeleteKey("UserCoin");               //コイン情報削除
             PlayerPrefs.DeleteKey("Tutorial_Cleared");       //チュートリアルのクリアフラグを削除する
-            PlayerPrefs.DeleteKey("ClearStage");
-            PlayerPrefs.DeleteKey("GrowLevel_sidespeed_lv");
-            PlayerPrefs.DeleteKey("GrowLevel_defence_lv");
-            PlayerPrefs.DeleteKey("GrowLevel_shrink_lv");
-            PlayerPrefs.DeleteKey("ClearStage");
-            PlayerPrefs.DeleteKey("Stamina");
-            PlayerPrefs.DeleteKey("StaminaRecovery");
-            PlayerPrefs.DeleteKey("LastSaveTime");
+            PlayerPrefs.DeleteKey("ClearStage");             //ステージクリア数
+            PlayerPrefs.DeleteKey("GrowLevel_sidespeed_lv"); //横移動育成状況
+            PlayerPrefs.DeleteKey("GrowLevel_defence_lv");   //防御育成状況
+            PlayerPrefs.DeleteKey("GrowLevel_shrink_lv");    //減少率軽減育成状況
+            PlayerPrefs.DeleteKey("Stamina");                //スタミナ
+            PlayerPrefs.DeleteKey("StaminaRecovery");        //次スタミナ回復時間
+            PlayerPrefs.DeleteKey("LastSaveTime");           //最終更新時間
 
             StaminaManager.Instance.StaminaLogOut();
 
             PlayerPrefs.Save();                              //セーブする
-            Debug.Log("ログアウトしました（PlayerPrefsを削除）");
+            //Debug.Log("ログアウトしました（PlayerPrefsを削除）");
 
             if (StageIndex.Instance != null)
             {
@@ -516,6 +578,8 @@ public class TitleManager : MonoBehaviour
     /// </summary>
     public void PushStamina()
     {
+        if (SoundManager.Instance != null) { SoundManager.Instance.PlaySE(common.SE.Decision); }
+
         staminaPanel.SetActive(true);
     }
 
@@ -524,6 +588,8 @@ public class TitleManager : MonoBehaviour
     /// </summary>
     public void PushStaminaBack()
     {
+        if (SoundManager.Instance != null) { SoundManager.Instance.PlaySE(common.SE.Cancel); }
+
         staminaPanel.SetActive(false);
     }
     #endregion
@@ -556,9 +622,9 @@ public class TitleManager : MonoBehaviour
     /// <summary>
     /// スキンボタン押下処理
     /// </summary>
-    public void PushSkin()
+    void PushSkin()
     {
-        SoundManager.Instance.PlaySE(common.SE.Decision);
+        if (SoundManager.Instance != null) { SoundManager.Instance.PlaySE(common.SE.Decision); }
 
         FadeCommon(standPanel, skinPanel, () =>
         {
@@ -572,9 +638,9 @@ public class TitleManager : MonoBehaviour
     /// <summary>
     /// 強化(育成)ボタン押下処理
     /// </summary>
-    public void PushGrow()
+    void PushGrow()
     {
-        SoundManager.Instance.PlaySE(common.SE.Decision);
+        if (SoundManager.Instance != null) { SoundManager.Instance.PlaySE(common.SE.Decision); }
 
         FadeCommon(standPanel, growPanel, () =>
         {
@@ -586,13 +652,32 @@ public class TitleManager : MonoBehaviour
     }
 
     /// <summary>
+    /// ガチャボタン押下処理
+    /// </summary>
+    void PushGachaTop()
+    {
+        if (SoundManager.Instance != null) { SoundManager.Instance.PlaySE(common.SE.Decision); }
+
+        FadeCommon(standPanel, gachaTopPanel);
+    }
+
+    /// <summary>
+    /// スタミナ警告非表示
+    /// </summary>
+    public void PushBackStaminaEnough()
+    {
+        staminaEnoughPanel.SetActive(false);
+        standPanel.SetActive(true);
+    }
+
+    /// <summary>
     /// 待機画面に戻る
     /// </summary>
     public void PushBackStand()
     {
-        SoundManager.Instance.PlaySE(common.SE.Cancel);
+        if (SoundManager.Instance != null) { SoundManager.Instance.PlaySE(common.SE.Cancel); }
 
-        FadeCommon(new GameObject[] { skinPanel, growPanel }, new GameObject[] { standPanel });
+        FadeCommon(new GameObject[] { skinPanel, growPanel, gachaTopPanel}, new GameObject[] { standPanel });
     }
 
     #endregion
@@ -644,9 +729,9 @@ public class TitleManager : MonoBehaviour
     /// <summary>
     /// ゲーム開始ボタン押下処理
     /// </summary>
-    public void PushPlay()
+    void PushPlay()
     {
-        SoundManager.Instance.PlaySE(common.SE.Decision);
+        if (SoundManager.Instance != null) { SoundManager.Instance.PlaySE(common.SE.Decision); }
 
         if (StaminaManager.Instance.stamina <= 0)
         {
@@ -678,5 +763,29 @@ public class TitleManager : MonoBehaviour
         SceneManager.LoadScene("GameScene");
     }
 
+    #endregion
+
+    #region 通信エラー時の処理
+    /// <summary>
+    /// 通信失敗時などに、どの画面からでも強制的に待機画面へ戻る
+    /// </summary>
+    public void ReturnToStandPanel()
+    {
+        if (SoundManager.Instance != null) { SoundManager.Instance.PlaySE(common.SE.Cancel); }
+
+        //今開いている可能性のあるパネルをすべて非表示対象にする
+        GameObject[] panelsToClose = new GameObject[]
+        {
+            growPanel,
+            skinPanel,
+            settingPanel,
+            gachaTopPanel,
+            gachaDirectionPanel,
+            staminaPanel
+        };
+
+        //待機画面へ移動
+        FadeCommon(panelsToClose, new GameObject[] { standPanel });
+    }
     #endregion
 }
